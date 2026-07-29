@@ -1,0 +1,9 @@
+# Python dependencies for the reproducibility scripts.
+# Tested on Python 3.10–3.12, macOS arm64 / Linux x86_64.
+numpy>=1.24
+scipy>=1.10
+opencv-python>=4.8
+Pillow>=10.0
+matplotlib>=3.7
+scikit-image>=0.21
+scikit-learn>=1.3

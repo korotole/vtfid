@@ -1,0 +1,1255 @@
+% Volumetric Texture Analysis for Unsupervised Ink Detection in
+% Herculaneum Papyri.  Re-structured submission draft.
+\documentclass[PCJ,Unicode,screen]{cedram}
+
+\usepackage[
+natbib=true,
+mincitenames=1,
+maxcitenames=2,
+maxbibnames=20,
+minbibnames=20,
+uniquelist=false,
+uniquename=false,
+style=pcj
+]{biblatex}
+\usepackage{setspace}
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage{array}
+\usepackage{amsmath}
+\usepackage{amssymb}
+\usepackage{algorithm}
+\usepackage{algpseudocode}
+\usepackage{hyperref}
+\usepackage{url}
+\usepackage{float}
+\usepackage{wrapfig}
+
+\providecommand*{\noopsort}[1]{}
+\usepackage{xcolor}
+\providecommand{\todo}[1]{}
+
+\usepackage{titlesec}
+\titleformat{\paragraph}[runin]{\normalfont\bfseries}{}{0pt}{#1.~~}
+
+\AtEveryBibitem{%
+  \iffieldundef{doi}{}{%
+    \clearfield{url}%
+    \clearfield{urldate}%
+  }%
+  \clearfield{note}%
+  \clearfield{publisher}%
+  \clearfield{isbn}%
+  \clearfield{issn}%
+}
+
+\addbibresource{article.bib}
+
+\renewcommand{\bibopenbracket}{(}
+\renewcommand{\bibclosebracket}{)}
+
+% Force all \cite calls to use parenthetical form throughout the body.
+\AtBeginDocument{\let\cite\parencite}
+
+\DOI{10.5281/zenodo.20766169}
+\PCIcorresp{korotole@cvut.cz, haindl@utia.cas.cz}
+
+\title[Volumetric Texture Analysis for Unsupervised Ink Detection in Herculaneum Papyri]{%
+  Volumetric Texture Analysis for Unsupervised Ink Detection in
+  Herculaneum Papyri%
+}
+
+\author{\firstname{Oleksandr} \lastname{Korotetskyi}}
+\address{Faculty of Information Technology, Czech Technical University in
+  Prague, Th\'akurova 9, 160~00 Prague~6, Czech Republic}
+\address{Institute of Information Theory and Automation, Czech Academy of
+  Sciences, Pod Vod\'arenskou v\v{e}\v{z}\'i 4, 182~08 Prague~8, Czech
+  Republic}
+\email[O. Korotetskyi]{korotetskyi@utia.cas.cz}
+
+\author{\firstname{Michal} \lastname{Haindl}}
+\address{Institute of Information Theory and Automation, Czech Academy of
+  Sciences, Pod Vod\'arenskou v\v{e}\v{z}\'i 4, 182~08 Prague~8, Czech
+  Republic}
+\email[M. Haindl]{haindl@utia.cas.cz}
+
+\keywords{Herculaneum papyri, PHerc.~172, X-ray micro-CT,
+  unsupervised ink detection, volumetric texture analysis, 3-D
+  block autocorrelation, 3-D Laws' texture energy, 3-D
+  first-order statistics, peak-anchored normal depth prior,
+  soft Markov random field, adaptive threshold, per-voxel
+  evidence map, Vesuvius Challenge}
+
+\begin{abstract}
+The Herculaneum papyri, carbonised by the 79~AD eruption of Mount
+Vesuvius, can be imaged by X-ray micro-CT, yet their carbon-based
+ink is nearly iso-attenuating with the carbonised substrate and
+usually leaves no hight contrast in the reconstructed volume.
+State-of-the-art ink readers are supervised neural networks
+trained against labour-intensive labels and tuned on cropped
+regions of each segment; their letter-by-letter legibility is
+uneven and they offer little explainability.  Motivated by the community's call for a clearer
+understanding of the patterns underlying ink detection, we
+present a deterministic, training-free alternative that treats
+the unwrapped depth slab as a genuine 3-D signal.  Three
+established texture descriptors --- first-order statistics,
+Laws' texture energy and block spatial autocorrelation --- are
+lifted to volumetric form and evaluated both individually as
+stand-alone ink responses and jointly as a per-voxel mean
+fusion; the resulting volumetric response is projected to 2-D
+under a per-specimen depth prior, smoothed by a soft Markov
+random field and binarised at an adaptive per-specimen
+threshold.  Across $25$ manually annotated Greek-letter specimens of
+Scroll~5 (PHerc.~172), under a $\delta$-pixel exclusion band
+around the ink-mask contour, the best single descriptor reaches
+a mean Matthews correlation coefficient (MCC) of $0.374$,
+strictly positive on every specimen.
+Run on the full segment, the same operator also surfaces
+partially recognisable text whose letters match the community
+ink-prediction of a \emph{neighbouring} segment that overlaps
+with the analysed segment in volume.
+The pipeline is thus offered as a deterministic, explainable
+complementary signal that, in favourable cases, supervised
+neural detectors may consume as an additional input or weak
+label.
+\end{abstract}
+
+\begin{document}
+
+\maketitle
+\onehalfspacing
+
+% =========================================================================
+\section{Introduction}
+% =========================================================================
+The Herculaneum scrolls --- approximately 1\,800 papyrus rolls
+excavated in 1752 from the Villa of the Papyri and carbonised by
+the pyroclastic surge that accompanied the 79~AD eruption of Mount
+Vesuvius --- are too brittle to unroll physically
+(Fig.~\ref{fig:scroll}).  Each sheet is itself a two-layer
+composite: a \emph{recto} side with horizontal fibres and a
+\emph{verso} side with vertical fibres laid on top of each
+other~\cite{vesuvius_kaggle_surface_2023}; the rolled scroll
+therefore exhibits an alternating horizontal/vertical fibre
+pattern between successive wraps in the $\mu$CT volume, and ink
+sits as a thin layer on the recto surface.
+
+\begin{figure}[ht]
+  \centering
+  \begin{minipage}[c]{0.69\linewidth}\centering
+    \includegraphics[width=\linewidth]{img/herculaneum_scroll.jpg}
+  \end{minipage}\hspace{2pt}
+  \begin{minipage}[c]{0.30\linewidth}\centering
+    \includegraphics[width=\linewidth]{img/scroll_ct_cross_section.png}
+  \end{minipage}
+  \caption{Carbonised Herculaneum papyrus scrolls, images
+  courtesy of the Vesuvius
+  Challenge~\cite{vesuvius_first_letters_2023,scrollprize_data_2025}.
+  Left: photograph with a 15-cm ruler for scale.
+  Right: exemplary internal structure revealed by X-ray
+  micro-CT, showing the tightly wrapped papyrus laminae.}
+  \label{fig:scroll}
+\end{figure}
+
+Modern $\mu$CT scanning, combined with virtual
+unwrapping~\cite{seales2016}, provides a non-invasive route to the
+underlying text: the scanned volume is segmented into a thin sheet
+that follows the papyrus surface and re-projected as a stack of
+co-registered depth layers.  The remaining and dominant
+difficulty is \emph{ink detection}: the iron-free, soot-and-gum
+carbon ink used in the first century has nearly the same X-ray
+attenuation as the carbonised substrate, so direct intensity
+thresholding is error-prone.
+
+The community-driven \emph{Vesuvius~Challenge}\footnote{%
+\url{https://scrollprize.org}; the EduceLab-Scrolls dataset
+\cite{parsons2023} is the publicly released subset on which 
+the work below is performed.} has accelerated progress on this
+problem with a series of supervised deep models that have
+recovered legible Greek text from previously unreadable
+scrolls~\cite{Nader2023,Farritor2023,VesuviusChallenge2023,VesuviusChallenge2024,RothNowak2025}.
+A structural drawback of the supervised paradigm remains: the
+trained models are opaque --- the patterns they exploit are not
+yet understood --- their letter legibility is uneven across
+glyphs, they depend on scarce labour-intensive ground truth,
+and they have yet to be scaled from cropped regions to whole
+scrolls~\cite{vesuvius_ink_detection_challenges}.
+
+We investigate whether established texture-analysis methods, lifted
+into 3-D, retain methodological relevance for volumetric ink
+detection.  We treat the unwrapped depth slab as a genuine 3-D
+signal and let every per-voxel descriptor act in 3-D, so that
+stroke continuity across the $z$-axis is captured directly inside the
+operator support.
+
+We make the following contributions:
+\begin{enumerate}
+\item \textbf{Peak-anchored normal depth prior.}  A
+  peak-driven envelope clipped to the surrounding
+  mean-curve local minima intensifies the operator response inside
+  the depth window where the ink signal is most concentrated ---
+  relevant where segment volumes overlap and several papyrus
+  sheets coexist within the same crop
+  (Section~\ref{sec:methods:peakprior}).
+\item \textbf{Volumetric texture descriptors.}  Three
+  well-established pixel-level
+  operators~\cite{haralick1973,haralick1979,laws1980} are lifted
+  to act in 3-D, so that ink-stroke continuity along the
+  $z$-axis is captured within each operator's own support
+  (Section~\ref{sec:methods:descriptors}).
+\item \textbf{Per-specimen adaptive threshold.}  An upper-tail
+  offset of each prediction's own intensity statistics, accommodates the between-specimen drift of the prediction-intensity distribution
+  without manual tuning (Section~\ref{sec:methods:threshold}).
+\end{enumerate}
+
+This work aims at contributing to several sub-problems of the
+community-curated open ink-detection
+agenda~\cite{vesuvius_ink_detection_challenges} --- whole-segment
+application, interpretable voxel-level patterns and
+training-free maps that can serve as input or weak labels for
+supervised pipelines.
+
+% =========================================================================
+\section{Related work}
+% =========================================================================
+
+\paragraph{Virtual unwrapping and Herculaneum imaging}
+The virtual-unwrapping pipeline of Seales et al.\ \cite{seales2016}
+is the methodological ancestor of the Vesuvius~Challenge: it
+produced the first computer-assisted reading of an intact
+scroll (the \emph{En-Gedi} biblical fragment).
+Mocella et al.\ \cite{mocella2015} reported that X-ray phase-contrast
+imaging recovers individual letters inside rolled Herculaneum
+fragments.  The EduceLab-Scrolls dataset~\cite{parsons2023}
+provides the public scroll volumes, surface meshes and depth-layer
+renderings on which our work and the wider community operate.
+The geometric difficulty of Herculaneum imaging is exemplified by
+Henderson~\cite{henderson25spiral}, who illustrates how the
+compressed and distorted spiral of \emph{PHerc.\ Paris~4} and the
+breaks and falsely-joined sheets of current automatic
+segmentations stand apart from earlier unwrapping benchmarks on
+simpler targets --- folded papyri or documents with well-spaced
+windings~\cite{polevoy22ctocr,kulagin24icdar,klenert25wacvw,mahnke20jch}.
+Our paper is downstream of segmentation: we operate on the
+depth-layer stack of a region for which a ground-truth surface
+mesh has already been produced and a flattened $Z\!\times\!Y\!\times\!X$
+slab is available, and we focus on extracting the ink signal
+inside that slab.
+
+\paragraph{Deep ink detection in the Vesuvius Challenge}
+The Vesuvius~Challenge organised the supervised deep-learning
+effort on the Herculaneum corpus around three annual cycles.  The
+2023 Grand-Prize submission by Nader, Farritor and
+Schilliger~\cite{VesuviusChallenge2023,NaderGrandPrize2024}
+fixed the canonical recipe (Fig.~\ref{fig:sota_ink_detection}) ---
+a video-style transformer (TimeSformer) backbone trained against
+IR-derived labels and ensembled with a 3-D ResNet-101 and an
+I3D head --- and recovered the first sustained passages of
+Greek text from Scroll~1.  The
+2024 cycle~\cite{VesuviusChallenge2024} concentrated on
+\emph{automating} the surrounding pipeline rather than replacing
+the underlying detection backbone.  In 2025 the focus shifted to
+PHerc.~172 (Scroll~5), the same data on which the present article
+operates: by early 2026 about $70\%$ of Scroll~5 had been
+digitally
+unwrapped~\cite{ScrollPrizeUnwrapped70_2025,ScrollPrizeScroll5_2025},
+and the \$60\,000 First Title Prize was awarded to Roth and Nowak
+for recovering the work's title from inside the still-rolled
+scroll using a custom MiniUNETR architecture~\cite{RothNowak2025}.
+Scroll~5's ink is reported unusually dense and exhibits
+plate-like surfaces shared with Scroll~4, tantalizingly similar
+to Scroll~1's ``crackle'' feature~\cite{ScrollPrizeScroll5_2025},
+motivating training-free baselines that do not depend on
+scroll-specific labelled volumes.
+
+\begin{figure}[ht]
+  \centering
+  \includegraphics[width=0.95\linewidth]{img/sota_ink_detection.png}
+  \caption{Supervised ink-detection paradigm of the Vesuvius
+  Challenge.  A flattened papyrus fragment~(a) is imaged in two
+  modalities: an X-ray micro-CT volume~(b) from which a virtually
+  unwrapped surface mesh~(c) is extracted (magenta), and an
+  infrared photograph~(e) of the same physical fragment.  A
+  detector is trained on paired patches: the input~(d) is the
+  $W{\times}H{\times}D$ slab of surface voxels around the mesh
+  in~(c); the supervisory label~(g) is the binary ink mask
+  obtained by thresholding the registered IR
+  photograph~(f).  Our work bypasses this label-acquisition path
+  entirely and operates only on inputs of the form~(d).  Image
+  reproduced from the Vesuvius Challenge tutorial
+  materials~\cite{vesuvius_ink_detection_challenges}.}
+  \label{fig:sota_ink_detection}
+\end{figure}
+
+\paragraph{Volumetric segmentation tooling}
+The Vesuvius~Challenge ecosystem authors segmentations through
+domain-specific desktop tools built on the EduceLab \texttt{.volpkg}
+layout: Volume Cartographer (VC)~\cite{VolumeCartographer} and its
+maintained fork VC3D~\cite{VC3D2025}.  Crackle
+Viewer~\cite{CrackleViewer} is the companion ink-labelling tool
+presented alongside Thaumato
+Anakalyptor~\cite{schilliger2024thaumato}, run on flattened
+scroll-segmentation outputs.  General-purpose volume renderers
+(ParaView, 3-D Slicer) render the raw scalar field per voxel
+without surface-aware abstractions.  Our pipeline consumes the
+surface-volume output of VC3D/Thaumato and operates one stage
+downstream, on the per-feature volumetric cubes into which that
+surface is recast.
+
+% =========================================================================
+\section{Data}\label{sec:data}
+% =========================================================================
+
+Data used in the preparation of this article were obtained from
+the \emph{Vesuvius Challenge --- CT Scans of Herculaneum
+Papyri}~\cite{angelotti25vc_ctscans}, building on the
+EduceLab-Scrolls effort~\cite{parsons2023}.  We work specifically
+with the \emph{Scroll~5} (PHerc.~172) segment
+\texttt{20241108120732}, distributed under the Creative Commons
+Attribution--NonCommercial 4.0 (CC~BY-NC~4.0)
+license~\cite{scrollprize_data_2025}.
+
+The flattened layer stack was produced by the \emph{Thaumato
+Anakalyptor} virtual-unwrapping pipeline of
+Schilliger~\cite{schilliger2024thaumato}, which fits a sheet
+through the $\mu$CT volume and re-samples it as a stack of
+co-registered depth slices.  After virtual unwrapping the segment
+is rendered as a stack of 65 co-registered depth layers, each a
+single-channel 8-bit image of size $4771\!\times\!7414$ pixels.
+Layer index $\ell\!\in\!\{0,\dots,64\}$ runs from the shallow
+side of the papyrus surface through the substrate to the deep
+side.
+
+A finer point shapes every depth-axis interpretation in the rest
+of the paper.  The Thaumato pipeline tiles the raw $\mu$CT volume
+into 3-D \emph{Grid Cells} of $500^{3}$ voxels, extracts a surface
+PointCloud, partitions it into local sheet patches with
+Mask3D~\cite{Schult2023}, and resolves the global sheet topology
+through a custom Random-Walk procedure over an overlap-weighted
+patch graph, propagating per-patch winding numbers from a seed
+patch~\cite{schilliger2024thaumato}.  One consequence follows:
+the depth axis~$\ell$ is a normal-coordinate sample along the
+inferred sheet, not a physical $\mu$CT~$z$, so layer-to-layer
+geometry is locally Euclidean but globally curved.
+Alongside the depth stack, the segment ships with a
+\texttt{composite.jpg} image, a single-channel max-projection
+composite over the depth stack, released alongside the
+segment~\cite{angelotti25vc_ctscans} as a 2-D orientation view
+of the unwrapped sheet. The representative data are depicted in
+Fig.~\ref{fig:data_overview}.
+
+\begin{figure}[ht]
+\centering
+\includegraphics[width=0.32\linewidth]{img/layer_32_white.png}\hfill
+\includegraphics[width=0.32\linewidth]{img/composite_white.png}\hfill
+\includegraphics[width=0.32\linewidth]{img/prediction_boxed_inv.png}
+\caption{Three views of segment \texttt{20241108120732} as
+released by the
+Vesuvius~Challenge~\cite{angelotti25vc_ctscans}.  Left:
+depth layer $\ell = 32$ in its native orientation.
+Centre: the segment's \texttt{composite.jpg}.  Right: reference
+ink prediction (inverted, bright~$=$~predicted ink) with the 25
+manually located $512\times 512$ glyph crops overlaid as red
+boxes.  CT-background pixels of the left and centre panels are
+painted white for legibility on the page.}
+\label{fig:data_overview}
+\end{figure}
+
+For quantitative evaluation we use 25 single-glyph crops of
+Scroll~5.  The Greek-letter assignment of each crop is
+approximate, based on our best reading of the reference
+prediction, and serves only as a convenience label.  The
+reference ink evidence for the entire
+segment\footnote{%
+\url{https://dl.ash2txt.org/full-scrolls/Scroll5/PHerc172.volpkg/paths/20241108120732/}}
+is the prediction file
+($4864\!\times\!7424$\,px), released by the Vesuvius~Challenge
+alongside the segment.  The depth layers themselves are stored at
+$4771\!\times\!7414$\,px, so the prediction has a small
+${\sim}93\!\times\!10$\,px padding overshoot that we trim before
+re-sampling the prediction onto the layer grid by
+nearest-neighbour interpolation.  Per-glyph $512\!\times\!512$
+binary masks are then cropped out of the re-sampled prediction at
+manually recorded $(x,y)$ offsets.  No part of the dataset is
+split into training/validation/test sets because the pipeline
+contains no trainable parameters; the entire dataset is used at
+evaluation time.
+
+% =========================================================================
+\section{Methodology}\label{sec:methods}
+% =========================================================================
+
+We characterise the per-layer ink/papyrus separability of the
+corpus, evaluate each 3-D texture descriptor individually, and
+combine them into a deterministic ink-detection chain
+(depth prior, adaptive threshold, fusion).
+
+% -------------------------------------------------------------------------
+\subsection{Pixel intensity distributions: ink vs.\ papyrus}\label{sec:methods:histograms}
+
+The supervised community prediction (Section~\ref{sec:data})
+collapses the 65-layer parallelepiped to a single 2-D map; pooled across
+the 25 specimens the ink/papyrus contrast is concentrated near
+the centre and vanishes at the slab boundaries
+(Fig.~\ref{fig:hist_layers}, Table~\ref{tab:separation}).  We
+quantify separability per layer by the standardised mean gap
+$d'$ and the $\ell_{1}$-overlap $\mathcal{O}_{L_{1}}$ between the
+two pooled densities $\hat p_{p,\ell}$ and $\hat p_{i,\ell}$,
+\begin{equation}
+d'(\ell) \;=\; \frac{\lvert \mu_{i}(\ell) - \mu_{p}(\ell)\rvert}
+                     {\sigma_{\mathrm{pool}}(\ell)},
+\quad
+\sigma_{\mathrm{pool}}(\ell) \;=\;
+\sqrt{\tfrac{1}{2}\bigl(\sigma_{i}(\ell)^{2} + \sigma_{p}(\ell)^{2}\bigr)},
+\quad
+\mathcal{O}_{L_{1}}(\ell)
+\;=\;
+\sum_{b=0}^{255}\min\!\bigl(\hat p_{p,\ell}(b),\;
+                              \hat p_{i,\ell}(b)\bigr).
+\label{eq:methods:separation}
+\end{equation}
+
+A narrow band of central layers around the peak at $\ell\!=\!31$
+carries the visible separation
+($d'\!>\!0.3$ for $\ell\!\in\![27, 32]$; peak
+$d'(31)\!=\!0.42$, $\mathcal{O}_{L_{1}}(31)\!=\!0.79$, mean gap
+$\Delta\mu(\ell)\!=\!|\mu_{i}(\ell)\!-\!\mu_{p}(\ell)|\!=\!11.4$
+grey levels at $\ell\!=\!31$).  At the shallow side and deep
+boundaries the gap collapses ($\Delta\mu(0)\!=\!1.9$,
+$\Delta\mu(64)\!=\!0.6$), $d'$ contracts by
+$5\!$--$\!17\times$ and $\mathcal{O}_{L_{1}}$ saturates above
+$0.96$.  Equivalently, the non-overlapping mass
+$1\!-\!\mathcal{O}_{L_{1}}$ drops from $21\%$ at the centre to
+$3\!$--$\!4\%$ at the surfaces --- statistically indistinguishable
+for any practical intensity threshold.  The supervised ground
+truth therefore describes ink only as it appears near the central
+layer.
+
+\begin{figure}[ht]
+\centering
+\begin{minipage}[c]{0.44\linewidth}
+\includegraphics[width=\linewidth]{img/chart_histogram_centre.png}
+\end{minipage}\hspace{-5pt}%
+\begin{minipage}[c]{0.56\linewidth}
+\caption{Pooled pixel-intensity densities at the centre depth
+$\ell\!=\!31$ for ink (orange, dashed) and papyrus (blue), averaged
+over the 25 annotated specimens.  The visible ink
+lobe of this layer flattens into the papyrus mode at the surfaces
+(Table~\ref{tab:separation}).}
+\label{fig:hist_layers}
+\end{minipage}
+\end{figure}
+
+The ink-detection techniques therefore must (i)~operate on layers where the ink
+signal is actually present and (ii)~zero its support elsewhere;
+the peak-anchored normal prior of
+Section~\ref{sec:methods:peakprior} is exactly this per-specimen
+restriction.
+
+\begin{table}[ht]
+\centering
+\resizebox{\linewidth}{!}{\input{img/separation_table.tex}}
+\caption{Per-layer ink/papyrus separation across the central
+depth window $\ell\!\in\![23,41]$, pooled over $25$ specimens, according to definitions in
+Eq.~\eqref{eq:methods:separation}.}
+\label{tab:separation}
+\end{table}
+
+% -------------------------------------------------------------------------
+\subsection{Ink sources across volume}\label{sec:methods:inksources}
+
+An unwrapped Herculaneum segment is rarely a single flat sheet:
+the Thaumato stitching procedure assembles volume chunks that can
+include the recto face, the verso face directly above or below
+it, and bleed-through from neighbouring windings.  Each of those
+physical surfaces sits at a different depth inside the 65-layer
+"cube" and constitutes a distinct plausible \emph{source of ink-shaped
+evidence}.
+
+\begin{figure}[ht]
+\centering
+\includegraphics[width=\linewidth]{img/xz_collage_1-pi.png}
+\caption{Per-letter XZ cross-section collage for \texttt{1-pi}.
+\emph{Left}: the segment-mean curve $\mu(z)$ (red) and
+per-layer variance $\sigma^{2}(z)$ (teal) on twin axes; detected
+cluster centres drawn as magenta verticals with their $z$
+label.  \emph{Right}: raw $\mu$CT cross-sections of the
+$512\!\times\!65$ X-by-Z slab at $Y$-stride 32 (16 panels, turbo
+colourmap, pixel intensity floored at 1).  Ticks above each
+panel mark the detected cluster centres.  The dominant central
+cluster ($z^{\star}\!=\!29$) sits at the peak of $\mu(z)$; the
+two flanking clusters ($z\!=\!14$ and $z\!=\!49$) correspond to
+other pieces of papyrus visible as faint bright stripes.}
+\label{fig:xz_collage_1pi}
+\end{figure}
+
+For \texttt{1-pi}, three clusters at $z\!=\!14$, $z\!=\!29$ and
+$z\!=\!49$ line up with the faint curved bright stripes,
+visible in the raw XZ cross-sections
+(Fig.~\ref{fig:xz_collage_1pi}).
+Each sheet must be treated
+as a separate candidate depth window, operating
+voxelwise on the full cube and then choosing one source per
+specimen or region; this is done accroding to the depth-prior construction outlined in Section~\ref{sec:methods:peakprior}.
+Across the 25 specimens the peak detector finds one surface in 7 cases, two in 13 and three in 5. 
+
+% -------------------------------------------------------------------------
+\subsection{Peak-anchored normal depth prior}\label{sec:methods:peakprior}
+
+The prior is derived from the raw $\mu$CT volume
+$I\in\{0,\dots,255\}^{D\times H\times W}$; the depth weight it produces is then applied to
+whichever feature volume is being projected.  The intuition is
+simple: the prior is re-centred on the layer at which the raw
+slab's intensity is at the same time strongest \emph{and} most
+spatially coherent, and clipped to the surrounding mean-curve dip
+so it does not bleed into neighbouring sheets.
+
+Concretely, for each layer $z$ we form the min--max normalised
+layer mean
+\begin{equation}
+\widetilde{\mu}_z \;=\;
+\frac{\mu_z - \min_z\mu_z}{\max_z\mu_z - \min_z\mu_z},
+\qquad
+\mu_z \;=\; \tfrac{1}{HW}\!\sum_{x,y} I(x,y,z),
+\label{eq:methods:layermean}
+\end{equation}
+together with the standard von Neumann 4-neighbour coherence
+$c_z$ defined on the indicator of the per-layer 75-th
+percentile, and pick the
+coherence-weighted argmax
+\begin{equation}
+\ell_0 \;=\; \arg\max_z\; \widetilde{\mu}_z \cdot c_z.
+\label{eq:methods:l0}
+\end{equation}
+The support interval $[z_L, z_R]$ is read off the layer-mean
+curve as the nearest local minima on either side of $\ell_0$
+(extended to the cube boundaries when no interior minimum
+exists), and the symmetric normal envelope
+\begin{equation}
+w(z) \;=\;
+\exp\!\bigl(-(z-\ell_0)^{2}/(2\sigma^{2})\bigr)
+\cdot
+\mathbb{1}[z_L \le z \le z_R],
+\qquad
+\sigma\!=\!15,
+\label{eq:methods:peaknormal}
+\end{equation}
+is the depth weight.  The indicator zeros $w$ outside the
+support interval, so the normal envelope centred at $\ell_0$
+contributes only inside the mean-curve dip.  The dispersion
+$\sigma\!=\!15$ is intentionally larger than the typical peak
+half-width on the corpus, so that the per-specimen support
+interval $[z_L, z_R]$ carries
+the depth selection, and the Gaussian only smoothly tapers the
+weight near the bracket edges.
+Algorithm~\ref{alg:methods:peaknormal} summarises the procedure.
+
+\begin{algorithm}[H]
+\caption{Peak-anchored normal depth prior (per
+specimen).}
+\label{alg:methods:peaknormal}
+\begin{algorithmic}[1]
+\Require raw $\mu$CT volume
+$I\in\{0,\dots,255\}^{D\times H\times W}$, dispersion parameter
+$\sigma$
+\Ensure depth weights $\{w_z\}_{z=0}^{D-1}$, centre $\ell_0$,
+support interval $[z_L, z_R]$
+\State $\mu_z \gets \tfrac{1}{HW}\sum_{x,y} I(x,y,z)$
+\State $q_z \gets$ 75-th percentile of $I(\cdot,\cdot,z)$;
+       $A_z \gets \mathbb{1}[I(\cdot,\cdot,z) > q_z]$
+\State $c_z \gets$ 4-neighbour pair density of $A_z$
+\State $\widetilde{\mu}_z \gets (\mu_z-\min_z\mu_z) / \max(\max_z\mu_z-\min_z\mu_z,\,\epsilon)$
+\State $\ell_0 \gets \arg\max_z\; \widetilde{\mu}_z \cdot c_z$
+\State $z_L \gets$ largest $i<\ell_0$ with
+       $\mu_i \le \mu_{i\pm 1}$ (else $0$)
+\State $z_R \gets$ smallest $i>\ell_0$ with
+       $\mu_i \le \mu_{i\pm 1}$ (else $D{-}1$)
+\State $w_z \gets \exp\!\bigl(-(z-\ell_0)^{2}/(2\sigma^{2})\bigr)\cdot
+       \mathbb{1}[z_L \le z \le z_R]$
+\State \Return $\{w_z\},\ \ell_0,\ z_L,\ z_R$
+\end{algorithmic}
+\end{algorithm}
+
+For multi-sheet specimens
+(Section~\ref{sec:methods:inksources}) the single-peak
+$\arg\max$ of Eq.~\eqref{eq:methods:l0} generalises in the
+implementation to a prominence-filtered set of peaks of the same
+profile $\widetilde{\mu}_z\!\cdot\!c_z$. Only the
+highest-prominence peak is used from that set; secondary peaks are not
+consumed and are reported as audit candidates.
+
+% -------------------------------------------------------------------------
+\subsection{Volumetric texture descriptors}\label{sec:methods:descriptors}
+
+\begin{wrapfigure}{r}{0.40\linewidth}
+  \vspace{-6pt}
+  \includegraphics[width=\linewidth]{img/3d_3beta_thresh156.png}
+  \caption{$3$-$\beta$ slab, 3-D block autocorrelation
+  ($b\!=\!2$) above $T\!=\!155$.}
+  \label{fig:vol_inspect_3beta}
+  \vspace{-6pt}
+\end{wrapfigure}
+
+We define three texture descriptors that act on the volumetric
+$\mu$CT cube directly, in 3-D, so the pixel values' co-variation
+along $z$ and the spatial coherence of an ink stroke across
+consecutive layers enter the operator response inside its own
+support.  Per-layer 2-D analogues of the same operators run on
+the projected output, not on the voxel grid, and are therefore
+outside the scope of this volumetric study.
+
+Acting in 3-D gives direct access to fibre orientation,
+stroke-thickness variation across $z$, and the spatial
+distribution of anomalous-intensity voxels inside the slab
+(Fig.~\ref{fig:vol_inspect_3beta}); the 2-D-projected
+per-operator panels of Fig.~\ref{fig:op10g} preserve the
+magnitude of the response but flatten its spatial alignment
+along $z$.  Ground-truth ink masks for this corpus are, however,
+supplied only in 2-D, so any quantitative evaluation against
+them requires a 2-D projection of the volumetric prediction and
+a binarisation step before per-pixel MCC can be computed;
+Sections~\ref{sec:methods:threshold} and~\ref{sec:methods:fusion}
+define that threshold and projection.
+
+Throughout this section
+$I \in \{0,\dots,255\}^{D\times H\times W}$ denotes the
+single-channel 8-bit $\mu$CT slab and $F_{3\mathrm{D}}$ a
+generic 3-D feature volume of the same shape. Fig.~\ref{fig:op10g} shows the per-operator response on a
+representative specimen (compared to the raw $z$-mean) collapsed to 2-D.
+
+\begin{figure}[ht]
+  \centering
+  \begin{minipage}[b]{0.24\linewidth}\centering
+    \includegraphics[width=\linewidth]{img/op10g_mean_jet.png}\\[-0.1em]
+    {\scriptsize (a) Raw $z$-mean (jet)}
+  \end{minipage}\hfill
+  \begin{minipage}[b]{0.24\linewidth}\centering
+    \includegraphics[width=\linewidth]{img/op10g_acf2_jet.png}\\[-0.1em]
+    {\scriptsize (b) ACF$^{3\mathrm{D}}$ ($b\!=\!2$)}
+  \end{minipage}\hfill
+  \begin{minipage}[b]{0.24\linewidth}\centering
+    \includegraphics[width=\linewidth]{img/op10g_fos_jet.png}\\[-0.1em]
+    {\scriptsize (c) FOS$^{3\mathrm{D}}$ ($w\!=\!5$)}
+  \end{minipage}\hfill
+  \begin{minipage}[b]{0.24\linewidth}\centering
+    \includegraphics[width=\linewidth]{img/op10g_laws_jet.png}\\[-0.1em]
+    {\scriptsize (d) LTE$^{3\mathrm{D}}_{LL}$ ($k\!=\!7$)}
+  \end{minipage}
+  \caption{Per-voxel response of the three 3-D texture operators
+  on specimen $10$-$\gamma$, 2-D-projected and shown next to the
+  raw-intensity baseline.
+  (a) Raw $\mu$CT $z$-mean under the same projection;
+  (b) ACF$^{3\mathrm{D}}_{b=2}$;
+  (c) FOS$^{3\mathrm{D}}$ ($w\!=\!5$);
+  (d) LTE$^{3\mathrm{D}}_{LL}$ ($k\!=\!7$).
+  All panels use the per-specimen peak-anchored normal projection
+  of Section~\ref{sec:methods:peakprior}
+  ($\ell_0\!=\!30$, $\sigma\!=\!15$, support interval $[21, 38]$),
+  jet-mapped after
+  $2\!$--$\!98\%$ percentile clipping (blue~$\to$~red as evidence
+  rises).}
+  \label{fig:op10g}
+\end{figure}
+
+\subsubsection{3-D autocorrelation}\label{sec:methods:acf}
+
+The 3-D block-based autocorrelation function (ACF) tiles the
+cube into disjoint $b\!\times\!b\!\times\!b$ blocks and, for
+every
+offset $(k,l,m)\!\in\![0,b)^{3}$, computes a per-block circular
+autocorrelation: each block is multiplied element-wise by the
+copy of itself shifted by $(k,l,m)$ with wrap-around at the
+\emph{block} boundary, and the resulting scalar is stored back
+at the in-block position $(k,l,m)$.  For a block $B$ with corner
+$\mathbf{x}_{B} = (z_{B}, y_{B}, x_{B})$,
+\begin{equation}
+\mathrm{ACF}^{3\mathrm{D}}_{b}(B; k,l,m)
+\;=\;
+\frac{1}{b^{3}}\!\sum_{\mathbf{d}\,\in\,[0,b)^{3}}
+I(\mathbf{x}_{B}\!+\!\mathbf{d})\,
+I\bigl(\mathbf{x}_{B}\!+\!((\mathbf{d}\!+\!(k,l,m))\!\bmod b)\bigr),
+\qquad 0\le k,l,m < b,
+\label{eq:methods:acf3d}
+\end{equation}
+where $\bmod b$ is applied componentwise.  Each $b^{3}$ block
+thus reports its own internal correlation structure.  We use $b\!=\!2$
+exclusively: it probes the $\Delta z\!=\!1$ inter-layer lag --- the
+immediate continuity that distinguishes an ink fibre from
+acquisition noise --- without averaging ink-and-substrate together
+inside the same block, which is what happens at larger $b$ once
+the block straddles the full ${\sim}3$-voxel stroke
+thickness.
+
+\subsubsection{3-D first-order statistics}\label{sec:methods:fos}
+
+The first-order-statistics (FOS) energy is the local
+mean of the squared signal over a $w\!\times\!w$ window.  With
+the slab rescaled to $\widetilde{I} = I/255 \in [0,1]$ for numerical
+stability, the volumetric counterpart on a box of side $w$ is
+\begin{equation}
+\mathrm{FOS}_{3\mathrm{D}}(x,y,z)
+\;=\;
+\frac{1}{w^{3}}\!\sum_{(i,j,k)\,\in\,B_w(x,y,z)}\!\!
+\widetilde{I}(i,j,k)^{2},
+\label{eq:methods:fos3d}
+\end{equation}
+where $B_w(x,y,z)\subset\mathbb{Z}^{3}$ is the
+$w\!\times\!w\!\times\!w$ voxel box centred on $(x,y,z)$.  We
+use $w\!=\!5$: the 3-D box averages out small CT noise without
+erasing the strokes, which are typically $3\!$--$\!6$ layers
+thick.
+
+\subsubsection{3-D Laws texture energy}\label{sec:methods:laws}
+
+The 3-D Laws texture energy (LTE) on the $L\!\otimes\!L\!\otimes\!L$
+kernel ($\mathrm{LTE}^{3\mathrm{D}}_{LL}$ henceforth) is the
+triple outer product of the length-$k$ binomial smoothing kernel
+$L_{k}$ (for $k=7$, $L_{7} = (1,6,15,20,15,6,1)$):
+\begin{equation}
+K_{LLL}(i,j,m) \;=\; L_{k}(i)\,L_{k}(j)\,L_{k}(m),
+\qquad i,j,m \in \{0,\dots,k\!-\!1\},
+\label{eq:methods:lte3d}
+\end{equation}
+which we convolve with the (normalised) volume $I$ and whose
+absolute response is reported.  $k\!=\!7$ is the smallest odd
+length that captures three full intra-stroke layers on each side
+of a voxel.  The isotropic 3-D kernel responds to ink strokes
+whose energy is distributed across several depth layers.
+
+% -------------------------------------------------------------------------
+\subsection{Adaptive threshold}\label{sec:methods:threshold}
+
+The fused prediction $\hat I_{s}$
+(Section~\ref{sec:methods:fusion}) drifts from specimen to
+specimen, so a fixed cut-off at $T\!=\!128$ --- the midpoint of
+the 8-bit intensity range $[0,255]$ --- over- or
+under-fires depending on the specimen.  We binarise instead at the
+per-specimen offset
+\begin{equation}
+T_s \;=\; \mu(\hat{I}_s) + k\,\sigma(\hat{I}_s),
+\qquad k = 0.5,
+\label{eq:methods:Ts}
+\end{equation}
+with $k\!=\!0.5$ chosen so the accepted-pixel fraction
+($22\!$--$\!28\%$ on the empirically right-skewed predictions)
+matches the observed per-crop ink coverage
+$\overline{|M_s|}/|s|\!=\!0.27\!\pm\!0.07$.
+
+A small fraction of pixels (pit edges, inclusion grains, surface
+damage, acquisition speckle) sit far above the prediction's
+upper tail and would bias $\mu(\hat I_{s})$ and $\sigma(\hat I_{s})$
+upward if allowed into the pool.  We strip them with a
+one-dimensional Reed--Xiaoli (RX) anomaly filter --- a scalar
+Mahalanobis distance from the prediction mean,
+\begin{equation}
+z(x,y) \;=\; \lvert\hat I_{s}(x,y) - \mu(\hat I_{s})\rvert
+              \,/\, \sigma(\hat I_{s}),
+\label{eq:methods:rx_z}
+\end{equation}
+--- and recompute $T_s$ on the pixels whose RX score is at or
+below the $99$-th percentile $Q_{99}$ of $z$:
+\begin{equation}
+T_s \;=\;
+\mu\bigl(\hat I_{s,\,K_{\mathrm{RX}}}\bigr)
++ 0.5\,\sigma\bigl(\hat I_{s,\,K_{\mathrm{RX}}}\bigr),
+\qquad
+K_{\mathrm{RX}}
+=
+\{(x,y): z(x,y) \le Q_{99}\}.
+\label{eq:methods:rx}
+\end{equation}
+The trim removes the bright micro-specks without ever masking the
+classifier itself: $T_s$ is computed on $K_{\mathrm{RX}}$ but
+the binarisation rule $\hat I_{s}\!\ge\!T_s$ is applied to every
+pixel of the prediction.
+
+% -------------------------------------------------------------------------
+\subsection{Volumetric Fusion}\label{sec:methods:fusion}
+
+Each operator captures a different aspect of the local
+stroke signal (energy, low-pass smoothness disturbance, short-range
+$z$-coherence); a per-voxel mean fusion
+exploits this complementarity by averaging the three feature
+volumes after min--max normalisation, in order to intensify potential ink/papyri dissimilarity:
+\begin{equation}
+F_{3\mathrm{D}}(\mathbf{x})
+\;=\;
+\tfrac{1}{3}\!\bigl[\,
+\widetilde{\mathrm{FOS}}_{3\mathrm{D}}(\mathbf{x})
++ \widetilde{\mathrm{LTE}}_{3\mathrm{D},LL}(\mathbf{x})
++ \widetilde{\mathrm{ACF}}^{3\mathrm{D}}_{b=2}(\mathbf{x})
+\,\bigr],
+\qquad
+\widetilde{X}(\mathbf{x}) \;=\;
+\frac{X(\mathbf{x}) - \min X}{\max X - \min X}.
+\label{eq:methods:fuse3}
+\end{equation}
+
+
+The fused volume is projected to 2-D by the per-column maximum
+of the depth-weighted response,
+\begin{equation}
+\hat I_{s}(x,y)
+\;=\;
+\max_{z}\,F_{3\mathrm{D}}(x,y,z)\,w(z),
+\label{eq:methods:proj2d}
+\end{equation}
+with $w(z)$ the peak-anchored Gaussian envelope of
+Section~\ref{sec:methods:peakprior}; the result is smoothed by
+ten iterations of a soft Markov-random-field (MRF) posterior
+smoother (closed-form per-step iterated-conditional-modes (ICM)
+update on a Gaussian MRF with a quadratic smoothness
+prior~\cite{besag1986}, $\beta\!=\!2.5$, 4-connected) and
+binarised at $T_s$.  Figure~\ref{fig:pipeline_3d} summarises the end-to-end
+chain.
+
+\begin{figure}[ht]
+\centering
+\includegraphics[width=\linewidth]{img/pipeline_3d.png}
+\caption{End-to-end 3-D pipeline: raw $\mu$CT cube $\to$ three
+volumetric texture descriptors $\to$ per-voxel mean fusion
+$\to$ peak-anchored normal depth projection $\to$ soft MRF
+posterior smoother $\to$ adaptive threshold $T_s$.}
+\label{fig:pipeline_3d}
+\end{figure}
+
+% =========================================================================
+\section{Evaluation}\label{sec:evaluation}
+% =========================================================================
+
+We benchmark each individual 3-D operator and the
+three-operator fusion against the 25 supervised reference masks
+of Section~\ref{sec:data}.  The protocol below fixes the
+evaluation metric and the boundary-handling convention; the
+headline result and a sensitivity sweep over the buffer width
+follow.
+
+\subsection{Protocol}\label{sec:evaluation:protocol}
+
+For every specimen $s$ we compare the thresholded fused score
+$\hat I_{s}$ to the manual mask $M_{s}$, both co-registered at
+layer-stack resolution.  Pixels within $\delta\!=\!4$\,px of any
+ground-truth (GT) contour (outer letter boundary \emph{and}
+interior holes, e.g.\ the loops of
+$\beta,\rho,\alpha,\delta$) are excluded; the choice of
+$\delta$ is motivated and swept in
+Section~\ref{sec:evaluation:bd}.  Hole pixels
+themselves are treated as background ground truth: a positive
+prediction inside a $\beta$-loop counts as a false positive.  The
+headline metric is the Matthews correlation
+coefficient~\cite{matthews1975}, robust to ink/non-ink imbalance and zero for random noise.
+
+\begin{table}[ht]
+\caption{Per-specimen MCC of each individual 3-D operator and the
+3-operator fusion under the headline pipeline of
+Section~\ref{sec:evaluation:protocol} (each column runs the
+same projection + MRF + adaptive $T_s$ pipeline with its own
+input volume; $T_s$ column reports the fusion threshold).
+Sorted by descending fusion MCC.}
+\label{tab:headline_perspec}
+\centering
+\resizebox{0.78\linewidth}{!}{\input{img/per_op_table.tex}}
+\end{table}
+
+\subsection{Headline result}\label{sec:evaluation:headline}
+
+Across the 25 annotated Greek-letter specimens the mean MCC of
+the 3-operator stack of Eq.~\eqref{eq:methods:fuse3} is
+\textbf{$\mathrm{MCC}\!=\!+0.3643$} (median $+0.3861$, top
+$+0.523$ on $17$-$\eta$).  Among the individual descriptors,
+ACF$^{3\mathrm{D}}_{b=2}$ is the strongest single operator on
+the corpus (mean $+0.3743$, median $+0.3917$) and on its own
+even narrowly outperforms the three-operator fusion --- both
+mean and median best each specimen-by-specimen comparison fall
+to it in $16/25$ specimens (Table~\ref{tab:headline_perspec}).
+Per-specimen glyph predictions are visualised across the
+full corpus in Fig.~\ref{fig:headline_grid}.
+
+\begin{figure}[ht]
+\centering
+\input{img/best25_subcap_order.tex}
+\caption{$5\!\times\!5$ collage of the 25 specimens, each tile
+showing the binarised prediction $\hat I_{s}\!\ge\!T_s$ of the
+\emph{best-performing} method for that specimen across
+$\{\mathrm{FOS}^{3\mathrm{D}}, \mathrm{LTE}^{3\mathrm{D}}_{LL},
+\mathrm{ACF}^{3\mathrm{D}}_{b=2}, \mathrm{Fusion}\}$ (per-row
+winner of Table~\ref{tab:headline_perspec}), sorted by descending
+best MCC.  Each tile is shown inverted (black~$=$~predicted ink,
+white~$=$~background) with the manual ink-mask contour overlaid
+in red ($1$\,px) and the $\delta\!=\!4$ boundary band overlaid
+in semi-transparent bright yellow.}
+\label{fig:headline_grid}
+\end{figure}
+
+\subsection{Boundary buffer sensitivity}\label{sec:evaluation:bd}
+
+The buffer width $\delta\!=\!4$\,px is picked \emph{a priori} to
+absorb the small residual contour uncertainty of the supervised
+reference masks (which are themselves per-pixel network
+predictions and are unlikely to be pixel-perfect along the ink
+stroke) plus Thaumato's trilinear-interpolation sampling
+error~\cite{schilliger2024thaumato}.  To verify that the
+headline number is not an artefact of that choice we sweep
+$\delta\!\in\!\{0,2,4,8,12\}$\,px under the otherwise unchanged
+headline pipeline (Table~\ref{tab:bd_sweep}).
+
+The dependence is monotone: removing the buffer entirely
+penalises the model for the residual stroke-shape mismatch of
+the reference mask and costs $\sim\!0.02$ on the
+mean; widening the buffer to $12$\,px gains $\sim\!0.03$ but
+pushes the model towards losing its physical anchor.
+
+\begin{table}[ht]
+\begin{minipage}[c]{0.50\linewidth}
+\centering
+\small
+\begin{tabular}{lcc}
+\toprule
+$\delta$ (px) & Fusion mean MCC & Fusion median MCC \\
+\midrule
+$0$        & $+0.3421$ & $+0.3604$ \\
+$2$                     & $+0.3537$ & $+0.3728$ \\
+$\mathbf{4}$ & $\mathbf{+0.3643}$ & $\mathbf{+0.3889}$ \\
+$8$                     & $+0.3813$ & $+0.4117$ \\
+$12$                    & $+0.3926$ & $+0.4324$ \\
+\end{tabular}
+\end{minipage}\hfill
+\begin{minipage}[c]{0.47\linewidth}
+\caption{Boundary-buffer sensitivity of the headline Fusion MCC across
+the 25 specimens.  Headline pipeline of
+Section~\ref{sec:evaluation:headline} held fixed; only $\delta$
+varied.}
+\label{tab:bd_sweep}
+\end{minipage}
+\end{table}
+
+% =========================================================================
+\section{Ablations}\label{sec:ablations}
+% =========================================================================
+
+The headline of Section~\ref{sec:evaluation:headline} owes its
+number to two ingredients acting together: the three 3-D
+operators and the per-specimen peak-anchored normal depth prior
+that selects which layers they speak from.  Beyond the
+$512\!\times\!512$ glyph crops on which it is calibrated, the
+per-specimen prior is not guaranteed to remain as effective at
+the segment scale: a full Thaumato segment spans a much wider
+range of papyrus-surface topology --- locally varying sheet
+orientation, multiple over- and under-lapping wraps, and
+stitching artefacts (Section~\ref{sec:data}) --- and the
+mean-curve peak that anchors the prior on a clean glyph is no
+longer the dominant signal across such a heterogeneous region.
+To stress-test that limitation we keep ACF$^{3\mathrm{D}}_{b=2}$
+--- the strongest single operator on the corpus
+(Table~\ref{tab:headline_perspec}) --- and replace the prior with
+a uniform per-column maximum inside a manually chosen depth
+window (shallow $[0,20]$, middle $[21,43]$, deep $[44,64]$,
+covering all 65 layers without overlap).
+
+\begin{figure}[ht]
+\centering
+\begin{minipage}[t]{0.32\linewidth}\centering
+\textit{Shallow band}\\
+{\footnotesize ($\ell \in [0,20]$, 21 layers, $T_s\!=\!140$)}\\[2pt]
+\includegraphics[width=\linewidth]{img/2d_ablation_acf2/full_gray_l0_20.png}
+\end{minipage}\hfill
+\begin{minipage}[t]{0.32\linewidth}\centering
+\textit{Middle band}\\
+{\footnotesize ($\ell \in [21,43]$, 23 layers, $T_s\!=\!145$)}\\[2pt]
+\includegraphics[width=\linewidth]{img/2d_ablation_acf2/full_gray_l21_43.png}
+\end{minipage}\hfill
+\begin{minipage}[t]{0.32\linewidth}\centering
+\textit{Deep band}\\
+{\footnotesize ($\ell \in [44,64]$, 21 layers, $T_s\!=\!142$)}\\[2pt]
+\includegraphics[width=\linewidth]{img/2d_ablation_acf2/full_gray_l44_64.png}
+\end{minipage}
+\caption{ACF$^{3\mathrm{D}}_{b=2}$ grayscale prediction on the
+full $4771\!\times\!7414$ segment under three contiguous depth
+bands.}
+\label{fig:2dair_full_gray}
+\end{figure}
+
+Figures~\ref{fig:2dair_full_gray} and \ref{fig:2dair_full_jet}
+visualise the resulting full-segment ACF$^{3\mathrm{D}}_{b=2}$
+predictions in grayscale and jet.  The middle band recovers the
+substrate slab around the nominal ink layer
+$\ell\!\approx\!31$; the shallow and deep bands expose
+ink-shaped responses on over- and under-lapping sheets that the
+headline's central support interval correctly suppresses for
+per-letter benchmarking but which the community ink-prediction
+file --- committed to a single depth window --- cannot report.
+
+\begin{figure}[ht]
+\centering
+\begin{minipage}[t]{0.32\linewidth}\centering
+\textit{Shallow band}\\
+{\footnotesize ($\ell \in [0,20]$, 21 layers, $T_s\!=\!140$)}\\[2pt]
+\includegraphics[width=\linewidth]{img/2d_ablation_acf2/full_jet_l0_20.png}
+\end{minipage}\hfill
+\begin{minipage}[t]{0.32\linewidth}\centering
+\textit{Middle band}\\
+{\footnotesize ($\ell \in [21,43]$, 23 layers, $T_s\!=\!145$)}\\[2pt]
+\includegraphics[width=\linewidth]{img/2d_ablation_acf2/full_jet_l21_43.png}
+\end{minipage}\hfill
+\begin{minipage}[t]{0.32\linewidth}\centering
+\textit{Deep band}\\
+{\footnotesize ($\ell \in [44,64]$, 21 layers, $T_s\!=\!142$)}\\[2pt]
+\includegraphics[width=\linewidth]{img/2d_ablation_acf2/full_jet_l44_64.png}
+\end{minipage}
+\caption{Jet panel of the same three ACF$^{3\mathrm{D}}_{b=2}$
+predictions above the per-band adaptive threshold.
+Several of the ink-shaped responses surfaced by the shallow and
+deep bands do not appear in the community ink-prediction file released alongside the segment.
+}
+\label{fig:2dair_full_jet}
+\end{figure}
+
+Specifically, running the same ACF$^{3\mathrm{D}}_{b=2}$ pipeline on a
+$3573\!\times\!736$ wide band across the shallow window
+$\ell\!\in\![0, 21]$ of the segment surfaces a partially
+recognisable text fragment that does not belong to this segment prediction
+at all: it belongs to a neighbouring segment whose physical
+surface overlaps in the $(x,y)$ plane but lives at a different
+depth along the unwrapped normal.  The recognised letters match
+the community ink-prediction of \emph{that} neighbouring
+segment, not of the segment whose volume actually produced the
+ACF response (Fig.~\ref{fig:2dair_wide_band}).  The community
+prediction of the segment we operate on contains no recognisable symbols in this
+region.
+
+\begin{figure}[ht]
+\centering
+\includegraphics[width=\linewidth]{img/wide_band_acf2_gray.png}\\[6pt]
+\includegraphics[width=\linewidth]{img/wide_band_acf2_jet.png}\\[6pt]
+\includegraphics[width=\linewidth]{img/community_pred_wide_band.png}
+\caption{Top: ACF$^{3\mathrm{D}}_{b=2}$ grayscale on
+$\ell\!\in\![0,21]$.
+Middle: the same in jet above the adaptive threshold.
+Bottom: matching spatial crop of the community prediction for
+neighbouring segment~\texttt{20241108111522} (inverted,
+black~$=$~predicted ink).}
+\label{fig:2dair_wide_band}
+\end{figure}
+
+% =========================================================================
+\section{Discussion}\label{sec:discussion}
+% =========================================================================
+
+The headline result is the best-single-operator
+$\mathrm{MCC}\!=\!0.374$ across 25 Greek-letter specimens under
+the protocol of Section~\ref{sec:evaluation:protocol}.
+ACF$^{3\mathrm{D}}_{b=2}$ alone narrowly edges the
+three-operator fusion ($+0.364$).  The cross-band ablation of
+Fig.~\ref{fig:2dair_full_jet} shows that ink-shaped evidence
+still surfaces with the depth prior disabled, isolating the
+operator-level contribution from the prior.
+
+\paragraph{Letter shapes differ from neural-network predictions}
+The reference contours of Fig.~\ref{fig:headline_grid} come from
+a supervised network prediction, not from manual letter traces.
+The deterministic panels recover the contoured letter
+\emph{region} but rarely the exact \emph{shape}
+pixel-for-pixel: on clean specimens our strokes are sharper or
+thinner than the network contour, on others the surfaced ink
+falls slightly outside it; in some cases (e.g.\ $16$-$\rho$) the network prediction
+itself overlaps actual void (damaged region) inside the contoured area, so it
+is not a per-pixel-MCC-optimal target; this is consistent with
+the supervised network fitting its predictions to canonical
+Greek-letter shapes rather than to per-voxel ink evidence alone.
+Section~\ref{sec:evaluation:bd} quantifies the mismatch.
+
+\paragraph{Cost of the 2-D projection}
+The per-column max projection of
+Eq.~\ref{eq:methods:proj2d} retains stroke magnitude but
+discards the per-voxel $z$-alignment, conflating ink-bearing
+fibres with off-surface anomalous voxels at the same $(x,y)$;
+the MCC against 2-D masks therefore underestimates the
+volumetric evidence the descriptors actually recover.
+
+\paragraph{Where the method still fails}
+The lower-tail specimens of Table~\ref{tab:headline_perspec} ---
+$4$-$\lambda$, $22$-$\iota$, $24$-$\delta$, $12$-$\lambda$,
+$23$-$\alpha$, $6$-$\beta$ --- coincide with locally deformed
+substrate; the operators recover only the parts of the letter
+that lie on intact papyrus, being prone to capturing noise.
+
+\paragraph{Cross-segment and cross-scroll transfer}
+Within Scroll~5 (PHerc.~172) the pipeline transfers without
+re-tuning and locates the silhouettes of glyphs already present
+in the community ink-prediction across a diverse set of
+segments.  Applied to Scroll~1 (PHerc.\ Paris~4) the same stack
+does not yield comparable results: only rare, fragmentary parts
+of the predicted silhouettes appear, almost exclusively at the
+ink/papyrus boundary.  We treat the Scroll~1 outcome as a negative
+result.  The pipeline is therefore positioned as an
+exploratory, complementary signal --- open
+to further refinement, not a universal Herculaneum papyri reader.
+
+\paragraph{Position relative to the open ink-detection sub-challenges}
+Returning to the open ink-detection
+agenda~\cite{vesuvius_ink_detection_challenges}: the criterion
+of reverse-engineerable voxel-level patterns is met by
+construction --- the pipeline is composed exclusively of
+closed-form descriptors, a deterministic depth prior and a
+soft MRF posterior smoother.  Whole-segment application is
+exercised by the three-band experiment of
+Section~\ref{sec:ablations}, which scales to the full
+$4771\!\times\!7414$ flattened sheet without per-spec
+retuning.  The training-free evidence-map criterion is
+addressed indirectly through the deterministic per-pixel
+signal that a supervised pipeline can consume as an
+additional input or as a weak label.  Absolute model
+performance is the one open-agenda criterion this work does
+\emph{not} attempt to solve in isolation.
+
+% =========================================================================
+\section{Limitations and future work}
+% =========================================================================
+
+The headline result notwithstanding, the present unsupervised
+pipeline carries several acknowledged drawbacks, discussed below
+alongside the future-work directions they motivate.
+
+\paragraph{Single scroll}
+As reported above, the pipeline was evaluated on multiple
+segments of Scroll~5 (PHerc.~172), where it attained
+moderately strong results conditional on the quality of the
+upstream segmentation, and on several segments of Scroll~1
+(PHerc.\ Paris~4), where its performance degraded extremely.
+Behaviour on the remaining Herculaneum scrolls is unknown, so
+the generality of the approach cannot be assessed without
+further experiments.
+
+\paragraph{Narrow feature stack}
+The fusion uses three volumetric descriptors.  Beyond
+multi-resolution 3-D Laws kernels and ACF block sizes outside
+the tested $b\!=\!2$, other volumetric texture families --- 3-D
+Gabor filters, 3-D local binary patterns, 3-D causal
+autoregressive (CAR) predictive-surprise volumes,
+structure-tensor descriptors and learned-dictionary responses
+--- are natural candidates worth trying to analyze the volumetric
+ink signal from different perspectives.
+
+\paragraph{Pre-segmentation application}
+The descriptors act on voxel patterns directly, with no
+dependence on a virtual-unwrapping step.  Running the pipeline
+on the raw $\mu$CT "unwrapped" volume, before segmentation, may surface
+ink-shaped evidence that informs the segmentation itself rather
+than consuming its output.
+
+\paragraph{Substrate-failure recovery}
+Specimens on locally deformed substrate lose recall in
+proportion to substrate damage.  A finer-grained substrate
+reconstruction --- e.g.\ a polynomial sheet fit per detected
+papyrus surface --- could make this damage explicit and
+tolerable.
+
+\paragraph{Ink/fibre disentanglement}
+The present descriptors respond to papyrus fibres as well as to
+ink traces; separating the two responses is a clear direction
+for future work.
+
+\paragraph{Hybrid supervised priors}
+The fused 3-D volume and the per-band predictions are per-voxel
+signals available \emph{before} any thresholding step.
+Conditioning a supervised network on those signals instead of
+the raw layer stack is the quite interesting possibility for hybridisation.
+
+% =========================================================================
+\section{Conclusions}
+% =========================================================================
+
+We presented a fully unsupervised, deterministic, label-free
+volumetric ink-detection pipeline for $\mu$CT-imaged Herculaneum
+papyri.  Three contributions support the headline result:
+\begin{enumerate}
+\item Three volumetric texture descriptors --- 3-D first-order
+  energy, 3-D Laws \emph{LL} energy and 3-D block autocorrelation
+  at $b\!=\!2$ --- that act jointly along the depth axis inside
+  their own support.
+\item A peak-anchored normal depth prior whose centre is the
+  coherence-weighted argmax of the \emph{fused} volume and whose
+  support is clipped to the surrounding mean-curve local minima,
+  replacing a population-average ink layer with a per-specimen
+  one.
+\item A per-specimen adaptive threshold
+  $T_s\!=\!\mu(\hat I_s) + 0.5\,\sigma(\hat I_s)$ computed on
+  the prediction's own intensity distribution after a
+  Reed--Xiaoli $1\%$ outlier trim.
+\end{enumerate}
+
+Across 25 Scroll~5 (PHerc.~172) specimens,
+ACF$^{3\mathrm{D}}_{b=2}$ leads at mean
+$\mathrm{MCC}\!=\!+0.374$ (top $+0.533$ on $7$-$\eta$); the
+three-operator fusion follows at $+0.364$.  On the full
+segment across shallow, middle and deep depth bands, the same
+operator surfaces partially recognisable text matching the
+community ink-prediction of a neighbouring, overlapping segment.
+This deterministic, training-free per-voxel evidence map can
+serve supervised detectors as an explainable auxiliary input or
+weak label, and as a reproducible baseline for future
+Herculaneum ink-detection work.
+
+% =========================================================================
+\section{Acknowledgements}
+% =========================================================================
+
+The authors thank the Vesuvius~Challenge community and the
+EduceLab-Scrolls team for releasing the $\mu$CT data of Scroll~5
+(PHerc.~172)~\cite{angelotti25vc_ctscans,parsons2023} under
+CC~BY-NC~4.0~\cite{scrollprize_data_2025}, on which our
+experiments are run, and the Faculty of Information Technology of
+the Czech Technical University in Prague and the Institute of
+Information Theory and Automation of the Czech Academy of
+Sciences for institutional support.
+
+\section{Funding}
+
+The first author received only the standard doctoral stipend for
+full-time PhD students from the Czech Technical University in
+Prague, Faculty of Information Technology.  No external project
+funding was used for the specific work reported here.
+
+\section{Conflict of interest disclosure}
+
+The authors declare no financial conflicts of interest in relation to
+the content of the article.
+
+\section{Author contributions (CRediT)}
+
+\textbf{O.~Korotetskyi:} Software, Validation, Formal analysis,
+Investigation, Methodology, Data curation, Writing --- original draft, Writing ---
+review and editing, Visualization.
+
+\textbf{M.~Haindl:} Conceptualization, Project
+administration, Theoretical guidance and advisory input, Supervision,
+Funding acquisition.
+
+\section{Use of generative AI}
+
+The authors disclose that large language models (specifically, the
+Claude family of models from Anthropic) were used as drafting
+assistants for translation, LaTeX formatting, and for code
+review during the development of the accompanying software.
+All AI-generated text, code, and equations were
+verified by the authors against source data and the underlying scripts
+before inclusion; no figures, photographs, or illustrations in this
+article were generated by AI.  No bibliographic references were sourced
+from AI without independent verification of the DOI and the cited
+claim.  The authors take full responsibility for the content of the
+article.
+
+\section{Data, script, code, and supplementary information availability}
+\todo{Before submission, deposit the code repository, the
+per-specimen fused-score archive and the per-specimen ground-truth
+masks on Zenodo and replace the placeholder DOI below.}
+Scripts, code, configuration files, supplementary information, images and per-specimen output
+archives are available at \url{https://github.com/korotole/vtfid} and \url{https://doi.org/10.5281/zenodo.20766169} (Korotetskyi \& Haindl, 2026).
+The data related to Scroll~5 / PHerc.~172 are released by the Vesuvius~Challenge as part of the
+EduceLab-Scrolls dataset~\cite{parsons2023} under CC~BY-NC~4.0;
+access via \url{https://scrollprize.org/data}~\cite{scrollprize_data_2025}.
+
+\sloppy
+\emergencystretch=3em
+\printbibliography
+\end{document}

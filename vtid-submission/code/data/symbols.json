@@ -1,0 +1,180 @@
+{
+  "name": "dl.ash2txt.org/full-scrolls/Scroll5/PHerc172.volpkg/paths/20241108120732",
+  "symbols": [
+    {
+      "id": 1,
+      "name": "pi",
+      "crop": "512x512+1415+1025",
+      "mask": "512x512+1375+1025",
+      "intensity": 51
+    },
+    {
+      "id": 2,
+      "name": "kappa",
+      "crop": "512x512+2065+935",
+      "mask": "512x512+2025+935",
+      "intensity": 51
+    },
+    {
+      "id": 3,
+      "name": "beta",
+      "crop": "512x512+2575+880",
+      "mask": "512x512+2535+880",
+      "intensity": 51
+    },
+    {
+      "id": 4,
+      "name": "lambda",
+      "crop": "512x512+3015+900",
+      "mask": "512x512+2975+900",
+      "intensity": 51
+    },
+    {
+      "id": 5,
+      "name": "alpha",
+      "crop": "512x512+3455+860",
+      "mask": "512x512+3415+860",
+      "intensity": 51
+    },
+    {
+      "id": 6,
+      "name": "beta",
+      "crop": "512x512+3890+805",
+      "mask": "512x512+3850+805",
+      "intensity": 63
+    },
+    {
+      "id": 7,
+      "name": "eta",
+      "crop": "512x512+590+2650",
+      "mask": "512x512+550+2650",
+      "intensity": 51
+    },
+    {
+      "id": 8,
+      "name": "tau",
+      "crop": "512x512+1090+2640",
+      "mask": "512x512+1050+2640",
+      "intensity": 51
+    },
+    {
+      "id": 9,
+      "name": "upsilon",
+      "crop": "512x512+1505+2525",
+      "mask": "512x512+1465+2525",
+      "intensity": 51
+    },
+    {
+      "id": 10,
+      "name": "gamma",
+      "crop": "512x512+1905+2525",
+      "mask": "512x512+1865+2525",
+      "intensity": 51
+    },
+    {
+      "id": 11,
+      "name": "chi",
+      "crop": "512x512+2365+2475",
+      "mask": "512x512+2325+2475",
+      "intensity": 51
+    },
+    {
+      "id": 12,
+      "name": "lambda",
+      "crop": "512x512+2790+2450",
+      "mask": "512x512+2750+2450",
+      "intensity": 51
+    },
+    {
+      "id": 13,
+      "name": "mu",
+      "crop": "512x512+3220+2450",
+      "mask": "512x512+3180+2450",
+      "intensity": 51
+    },
+    {
+      "id": 14,
+      "name": "omega",
+      "crop": "512x512+3720+2350",
+      "mask": "512x512+3680+2350",
+      "intensity": 53
+    },
+    {
+      "id": 15,
+      "name": "upsilon",
+      "crop": "512x512+435+4300",
+      "mask": "512x512+395+4300",
+      "intensity": 51
+    },
+    {
+      "id": 16,
+      "name": "rho",
+      "crop": "512x512+800+4325",
+      "mask": "512x512+760+4325",
+      "intensity": 51
+    },
+    {
+      "id": 17,
+      "name": "eta",
+      "crop": "512x512+1215+4225",
+      "mask": "512x512+1175+4225",
+      "intensity": 51
+    },
+    {
+      "id": 18,
+      "name": "sigma",
+      "crop": "512x512+1610+4175",
+      "mask": "512x512+1570+4175",
+      "intensity": 52
+    },
+    {
+      "id": 19,
+      "name": "sigma",
+      "crop": "512x512+1965+4175",
+      "mask": "512x512+1925+4175",
+      "intensity": 49
+    },
+    {
+      "id": 20,
+      "name": "nu",
+      "crop": "512x512+2290+4100",
+      "mask": "512x512+2250+4100",
+      "intensity": 51
+    },
+    {
+      "id": 21,
+      "name": "delta",
+      "crop": "512x512+2815+4000",
+      "mask": "512x512+2775+4000",
+      "intensity": 51
+    },
+    {
+      "id": 22,
+      "name": "iota",
+      "crop": "512x512+3240+3990",
+      "mask": "512x512+3200+3990",
+      "intensity": 51
+    },
+    {
+      "id": 23,
+      "name": "alpha",
+      "crop": "512x512+3565+3990",
+      "mask": "512x512+3525+3990",
+      "intensity": 51
+    },
+    {
+      "id": 24,
+      "name": "delta",
+      "crop": "512x512+3970+3920",
+      "mask": "512x512+3930+3920",
+      "intensity": 51
+    },
+    {
+      "id": 25,
+      "name": "pi",
+      "crop": "512x512+330+1875",
+      "mask": "512x512+290+1875",
+      "intensity": 57
+    }
+  ]
+}
